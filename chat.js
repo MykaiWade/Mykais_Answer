@@ -47,7 +47,7 @@
     var pictureInPictureStream = null;
     var pictureInPictureTimer = null;
     var room = new URLSearchParams(window.location.search).get("room");
-    var hasValidRoom = room && /^(?:\d+-\d+|question-\d+)$/.test(room); // Accepts legacy pair rooms and public question rooms.
+    var hasValidRoom = room && /^(?:\d+-\d+|question-\d+|ask-mykai)$/.test(room); // Accepts private pair rooms, public rooms, and Ask Mykai.
     var socket = null;
     var callStream = null;
     // Keeps a separate screen stream so it can replace the camera video track.

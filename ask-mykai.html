@@ -22,6 +22,28 @@
     <h1>Ask Mykai</h1>
     <p>Start a public question room or join a conversation. Anyone with a room link can join and read; sign in to send messages.</p>
 
+    <section id="askMykaiRoomPanel" class="profile-panel">
+        <h2 id="askMykaiTitle">Ask Mykai</h2>
+        <p id="askMykaiDescription">Mykai Wade's private hosted room.</p>
+        <p id="askMykaiStatus" role="status">Loading room...</p>
+
+        <form id="startAskMykaiForm" hidden>
+            <div class="row">
+                <label for="askMykaiRoomTitle">Room title:</label>
+                <input type="text" id="askMykaiRoomTitle" maxlength="200" value="Ask Mykai" required>
+            </div>
+            <div class="row">
+                <label for="askMykaiRoomDescription">Room description:</label>
+                <textarea id="askMykaiRoomDescription" maxlength="1000"></textarea>
+            </div>
+            <button type="submit">Start Ask Mykai room</button>
+        </form>
+
+        <button type="button" id="requestAskMykaiButton" hidden>Request to join</button>
+        <a id="openAskMykaiButton" href="chat.html?room=ask-mykai" hidden>Open Ask Mykai room</a>
+        <div id="askMykaiRequests" hidden></div>
+    </section>
+
     <!-- Provides sign-in and account creation controls required for posting messages or rooms. -->
     <section class="profile-panel">
         <h2>Account</h2>

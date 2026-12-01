@@ -182,6 +182,17 @@ def setup_database():
         "PRIMARY KEY(user_id, contact_user_id), CHECK(user_id != contact_user_id))"
     )
 
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS ask_mykai_room ("
+        "id INTEGER PRIMARY KEY CHECK (id = 1), title TEXT NOT NULL, "
+        "description TEXT NOT NULL, created REAL NOT NULL)"
+    )
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS ask_mykai_requests ("
+        "user_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'pending', "
+        "created REAL NOT NULL, reviewed REAL)"
+    )
+
     # Table 1: questions. Each row = one submitted question.
     # id = a number that goes up by 1 each time (1, 2, 3...). user_id = which browser asked it.
     # Existing databases get the tags column below without losing saved questions.
@@ -1288,6 +1299,9 @@ def add_question(q: NewQuestion, request: Request):
     if not question:
         con.close()
         raise HTTPException(status_code=400, detail="A question is required.")
+    if not tags:
+        con.close()
+        raise HTTPException(status_code=400, detail="Choose at least one badge before asking a question.")
     user_id = profile["user_id"]
 
     # Save the new question into the database. The "?" marks are filled in safely by the values after them.
@@ -1365,6 +1379,8 @@ def create_public_room(room: NewPublicRoom, request: Request):
     tags = list(dict.fromkeys(tag.strip().upper()[:64] for tag in room.tags[:20] if tag.strip()))  # Normalizes unique badge names.
     if not question:
         raise HTTPException(status_code=400, detail="A room question is required.")  # Rejects blank topics.
+    if not tags:
+        raise HTTPException(status_code=400, detail="Choose at least one badge before asking a question.")
 
     con = db()  # Opens the database connection used to save the topic.
     profile = private_profile(con, request.cookies.get(SESSION_COOKIE))  # Identifies the signed-in room creator.
@@ -1421,6 +1437,120 @@ async def public_rooms():
     return rooms  # Sends all public room summaries to the browser.
 
 
+@app.get("/api/ask-mykai")
+def get_ask_mykai(request: Request):
+    con = db()
+    profile = private_profile(con, request.cookies.get(SESSION_COOKIE))
+    room = con.execute(
+        "SELECT title, description, created FROM ask_mykai_room WHERE id = 1"
+    ).fetchone()
+    membership = None
+    if profile:
+        membership = con.execute(
+            "SELECT status FROM ask_mykai_requests WHERE user_id = ?",
+            (profile["user_id"],),
+        ).fetchone()
+    con.close()
+    return {
+        "started": bool(room),
+        "room": ASK_MYKAI_ROOM,
+        "title": room["title"] if room else "Ask Mykai",
+        "description": room["description"] if room else "",
+        "is_mykai": is_mykai_profile(profile),
+        "request_status": membership["status"] if membership else None,
+    }
+
+
+class AskMykaiRoom(BaseModel):
+    title: str = "Ask Mykai"
+    description: str = ""
+
+
+@app.post("/api/ask-mykai/start")
+def start_ask_mykai(room: AskMykaiRoom, request: Request):
+    con = db()
+    profile = private_profile(con, request.cookies.get(SESSION_COOKIE))
+    if not is_mykai_profile(profile):
+        con.close()
+        raise HTTPException(status_code=403, detail="Only Mykai Wade account #5 can start this room.")
+    title = room.title.strip()[:200] or "Ask Mykai"
+    description = room.description.strip()[:1000]
+    con.execute(
+        "INSERT INTO ask_mykai_room (id, title, description, created) "
+        "VALUES (1, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description",
+        (title, description, time.time()),
+    )
+    con.commit()
+    con.close()
+    return {"started": True, "room": ASK_MYKAI_ROOM}
+
+
+@app.post("/api/ask-mykai/request")
+def request_ask_mykai(request: Request):
+    con = db()
+    profile = private_profile(con, request.cookies.get(SESSION_COOKIE))
+    if not profile:
+        con.close()
+        raise HTTPException(status_code=401, detail="Create an account or sign in to request to join.")
+    con.execute(
+        "INSERT INTO ask_mykai_requests (user_id, status, created) "
+        "VALUES (?, 'pending', ?) "
+        "ON CONFLICT(user_id) DO UPDATE SET status = 'pending', created = excluded.created",
+        (profile["user_id"], time.time()),
+    )
+    con.commit()
+    con.close()
+    return {"request_status": "pending"}
+
+
+@app.post("/api/ask-mykai/approve/{user_id}")
+def approve_ask_mykai(user_id: str, request: Request):
+    con = db()
+    profile = private_profile(con, request.cookies.get(SESSION_COOKIE))
+    if not is_mykai_profile(profile):
+        con.close()
+        raise HTTPException(status_code=403, detail="Only Mykai Wade account #5 can approve join requests.")
+    cur = con.execute(
+        "UPDATE ask_mykai_requests SET status = 'approved', reviewed = ? "
+        "WHERE user_id = ?",
+        (time.time(), user_id),
+    )
+    if cur.rowcount != 1:
+        con.close()
+        raise HTTPException(status_code=404, detail="Join request was not found.")
+    con.commit()
+    con.close()
+    return {"approved": True}
+
+
+@app.get("/api/ask-mykai/requests")
+def list_ask_mykai_requests(request: Request):
+    con = db()
+    profile = private_profile(con, request.cookies.get(SESSION_COOKIE))
+    if not is_mykai_profile(profile):
+        con.close()
+        raise HTTPException(status_code=403, detail="Only Mykai Wade account #5 can view join requests.")
+    rows = con.execute(
+        "SELECT ask_mykai_requests.user_id, profiles.real_name, profiles.account_number "
+        "FROM ask_mykai_requests "
+        "JOIN profiles ON profiles.user_id = ask_mykai_requests.user_id "
+        "WHERE ask_mykai_requests.status = 'pending' "
+        "ORDER BY ask_mykai_requests.created"
+    ).fetchall()
+    con.close()
+    return {
+        "requests": [
+            {
+                "user_id": row["user_id"],
+                "real_name": row["real_name"],
+                "account_number": row["account_number"],
+            }
+            for row in rows
+        ]
+    }
+
+
 # =====================================================================
 # CHAT ROOMS
 # A room is named after the two question ids it connects, smaller number first (like "3-7").
@@ -1428,6 +1558,18 @@ async def public_rooms():
 
 def is_public_room(room):  # Identifies room keys that refer to a single public question topic.
     return re.fullmatch(r"question-\d+", room) is not None  # Accepts only the public-room key format.
+
+
+ASK_MYKAI_ROOM = "ask-mykai"
+
+
+def is_mykai_profile(profile):
+    return bool(
+        profile
+        and profile["account_number"] == 5
+        and profile["real_name"].casefold() == "mykai wade"
+        and profile["verified"]
+    )
 
 
 def parse_room(room):
@@ -1441,6 +1583,21 @@ def parse_room(room):
 
 @app.get("/api/room/{room}")   # chat.html asks this to show what the chat is about.
 def room_info(room: str):
+    if room == ASK_MYKAI_ROOM:
+        con = db()
+        room_row = con.execute(
+            "SELECT title, description FROM ask_mykai_room WHERE id = 1"
+        ).fetchone()
+        con.close()
+        if not room_row:
+            raise HTTPException(status_code=404, detail="Ask Mykai is not open yet.")
+        return {
+            "questions": [room_row["title"]],
+            "description": room_row["description"],
+            "public": True,
+            "ask_mykai": True,
+        }
+
     if is_public_room(room):  # Loads the single topic when this is a public question room.
         question_id = int(room.split("-", 1)[1])  # Extracts the topic ID from the public room key.
         con = db()  # Opens the database to retrieve the room topic.
@@ -1562,7 +1719,16 @@ MAX_CALL_PARTICIPANTS = 20
 @app.websocket("/ws/{room}")   # A WebSocket is a connection that stays open so messages arrive instantly.
 async def chat(ws: WebSocket, room: str):
     # Reject bad room names right away.
-    if is_public_room(room):  # Validates that public rooms point to an existing question.
+    if room == ASK_MYKAI_ROOM:
+        con = db()
+        exists = con.execute(
+            "SELECT 1 FROM ask_mykai_room WHERE id = 1"
+        ).fetchone()
+        con.close()
+        if not exists:
+            await ws.close(code=1008)
+            return
+    elif is_public_room(room):  # Validates that public rooms point to an existing question.
         con = db()  # Opens the database to verify the public room topic.
         question_id = int(room.split("-", 1)[1])  # Extracts the question ID from the room key.
         exists = con.execute(  # Checks whether the referenced room topic exists.
@@ -1592,6 +1758,18 @@ async def chat(ws: WebSocket, room: str):
     session_token = ws.cookies.get(SESSION_COOKIE)
     con = db()
     profile = private_profile(con, session_token)
+    if room == ASK_MYKAI_ROOM:
+        approved = bool(profile and is_mykai_profile(profile))
+        if not approved and profile:
+            request = con.execute(
+                "SELECT status FROM ask_mykai_requests WHERE user_id = ?",
+                (profile["user_id"],),
+            ).fetchone()
+            approved = bool(request and request["status"] == "approved")
+        if not approved:
+            con.close()
+            await ws.close(code=1008)
+            return
     con.close()
     user_id = profile["user_id"] if profile else ""
     if profile:

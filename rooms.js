@@ -21,6 +21,150 @@
     var submitButton = createForm.querySelector("button[type='submit']"); // Gets the room creation control.
     submitButton.disabled = true; // Prevents submission until the account status is known.
 
+    var askMykaiTitle = document.getElementById("askMykaiTitle");
+    var askMykaiDescription = document.getElementById("askMykaiDescription");
+    var askMykaiStatus = document.getElementById("askMykaiStatus");
+    var startAskMykaiForm = document.getElementById("startAskMykaiForm");
+    var askMykaiRoomTitle = document.getElementById("askMykaiRoomTitle");
+    var askMykaiRoomDescription = document.getElementById("askMykaiRoomDescription");
+    var requestAskMykaiButton = document.getElementById("requestAskMykaiButton");
+    var openAskMykaiButton = document.getElementById("openAskMykaiButton");
+    var askMykaiRequests = document.getElementById("askMykaiRequests");
+
+    function loadAskMykaiRequests() {
+        fetch("/api/ask-mykai/requests")
+            .then(function (response) {
+                return response.json().then(function (data) {
+                    if (!response.ok) {
+                        throw new Error(data.detail || "Join requests could not be loaded.");
+                    }
+                    return data;
+                });
+            })
+            .then(function (data) {
+                askMykaiRequests.hidden = false;
+                askMykaiRequests.innerHTML = "";
+                if (!data.requests.length) {
+                    askMykaiRequests.textContent = "No pending join requests.";
+                    return;
+                }
+                data.requests.forEach(function (joinRequest) {
+                    var row = document.createElement("div");
+                    row.textContent = joinRequest.real_name + " #" + joinRequest.account_number + " ";
+                    var approveButton = document.createElement("button");
+                    approveButton.type = "button";
+                    approveButton.textContent = "Approve";
+                    approveButton.addEventListener("click", function () {
+                        fetch("/api/ask-mykai/approve/" + encodeURIComponent(joinRequest.user_id), {
+                            method: "POST"
+                        })
+                            .then(function (response) {
+                                return response.json().then(function (data) {
+                                    if (!response.ok) {
+                                        throw new Error(data.detail || "The request could not be approved.");
+                                    }
+                                });
+                            })
+                            .then(function () {
+                                loadAskMykaiRequests();
+                            })
+                            .catch(function (error) {
+                                askMykaiStatus.textContent = error.message;
+                            });
+                    });
+                    row.appendChild(approveButton);
+                    askMykaiRequests.appendChild(row);
+                });
+            })
+            .catch(function () {
+                askMykaiRequests.hidden = true;
+            });
+    }
+
+    function loadAskMykaiRoom() {
+        fetch("/api/ask-mykai")
+            .then(function (response) {
+                return response.json().then(function (data) {
+                    if (!response.ok) {
+                        throw new Error(data.detail || "Ask Mykai could not be loaded.");
+                    }
+                    return data;
+                });
+            })
+            .then(function (room) {
+                askMykaiTitle.textContent = room.title;
+                askMykaiDescription.textContent = room.description || "Mykai Wade's hosted chat room.";
+                startAskMykaiForm.hidden = !room.is_mykai;
+                requestAskMykaiButton.hidden = true;
+                openAskMykaiButton.hidden = true;
+
+                if (room.is_mykai) {
+                    askMykaiStatus.textContent = room.started
+                        ? "You can manage this room and chat as Mykai Wade #5."
+                        : "Start the Ask Mykai room.";
+                    openAskMykaiButton.hidden = !room.started;
+                    loadAskMykaiRequests();
+                } else if (!window.SiteProfile.current()) {
+                    askMykaiStatus.textContent = "Sign in to request to join this room.";
+                } else if (room.request_status === "approved") {
+                    askMykaiStatus.textContent = "Your request was approved.";
+                    openAskMykaiButton.hidden = !room.started;
+                } else if (room.request_status === "pending") {
+                    askMykaiStatus.textContent = "Join request pending approval.";
+                } else if (room.started) {
+                    askMykaiStatus.textContent = "This room is open. Send Mykai a join request.";
+                    requestAskMykaiButton.hidden = false;
+                } else {
+                    askMykaiStatus.textContent = "Mykai Wade has not started the room yet.";
+                }
+            })
+            .catch(function (error) {
+                askMykaiStatus.textContent = error.message;
+            });
+    }
+
+    startAskMykaiForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        fetch("/api/ask-mykai/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                title: askMykaiRoomTitle.value,
+                description: askMykaiRoomDescription.value
+            })
+        })
+            .then(function (response) {
+                return response.json().then(function (data) {
+                    if (!response.ok) {
+                        throw new Error(data.detail || "The room could not be started.");
+                    }
+                    return data;
+                });
+            })
+            .then(loadAskMykaiRoom)
+            .catch(function (error) {
+                askMykaiStatus.textContent = error.message;
+            });
+    });
+
+    requestAskMykaiButton.addEventListener("click", function () {
+        fetch("/api/ask-mykai/request", { method: "POST" })
+            .then(function (response) {
+                return response.json().then(function (data) {
+                    if (!response.ok) {
+                        throw new Error(data.detail || "The join request could not be sent.");
+                    }
+                    return data;
+                });
+            })
+            .then(function () {
+                loadAskMykaiRoom();
+            })
+            .catch(function (error) {
+                askMykaiStatus.textContent = error.message;
+            });
+    });
+
     // Builds a question card with its expandable description, badges, activity, and room links.
     function makeRoomCard(room) {
         var card = document.createElement("article"); // Creates a semantic card for one public room.
@@ -225,5 +369,6 @@
     });
 
     loadRooms(); // Shows public rooms immediately when the page opens.
+    window.SiteProfile.ready.then(loadAskMykaiRoom);
     window.setInterval(loadRooms, 10000); // Refreshes room counts and rankings every ten seconds.
 })();

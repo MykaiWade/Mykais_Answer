@@ -296,11 +296,27 @@ class VerificationApiTests(unittest.TestCase):
         self.assertEqual(login.status_code, 200, login.text)
 
         with patch("server.QUESTIONS_FILE", self.questions_path):
+            missing_badge = self.client.post(
+                "/api/questions",
+                headers=origin,
+                json={"question": "No badge was selected."},
+            )
+            self.assertEqual(missing_badge.status_code, 400)
+            self.assertIn("at least one badge", missing_badge.json()["detail"])
+
+            missing_room_badge = self.client.post(
+                "/api/public-rooms",
+                headers=origin,
+                json={"question": "This room has no badge."},
+            )
+            self.assertEqual(missing_room_badge.status_code, 400)
+            self.assertIn("at least one badge", missing_room_badge.json()["detail"])
+
             submitted = "How do I save a question?"
             response = self.client.post(
                 "/api/questions",
                 headers=origin,
-                json={"question": submitted},
+                json={"question": submitted, "tags": ["MATH"]},
             )
             self.assertEqual(response.status_code, 200, response.text)
             self.assertIn(submitted + "\n", self.questions_path.read_text(encoding="utf-8"))
@@ -316,7 +332,7 @@ class VerificationApiTests(unittest.TestCase):
             room = self.client.post(
                 "/api/public-rooms",
                 headers=origin,
-                json={"question": room_question},
+                json={"question": room_question, "tags": ["MATH"]},
             )
             self.assertEqual(room.status_code, 200, room.text)
             self.assertIn(
@@ -330,7 +346,7 @@ class VerificationApiTests(unittest.TestCase):
                 failed_response = self.client.post(
                     "/api/questions",
                     headers=origin,
-                    json={"question": failed_question},
+                    json={"question": failed_question, "tags": ["MATH"]},
                 )
             self.assertEqual(failed_response.status_code, 500)
             mine = self.client.get("/api/questions/me")
@@ -338,6 +354,34 @@ class VerificationApiTests(unittest.TestCase):
                 question["question"] == failed_question
                 for question in mine.json()["questions"]
             ))
+
+    def test_ask_mykai_room_requires_mykai_to_start_and_approved_member_to_join(self):
+        origin = {"Origin": "https://mykaianswer.test"}
+
+        rejected = self.other_client.post(
+            "/api/ask-mykai/start",
+            headers=origin,
+            json={"title": "Ask Mykai", "description": "Test room"},
+        )
+        self.assertEqual(rejected.status_code, 403)
+
+        login = self.client.post(
+            "/api/auth/login",
+            headers=origin,
+            json={
+                "email": "mykai@example.test",
+                "password": "MykaiTestPassword123!",
+            },
+        )
+        self.assertEqual(login.status_code, 200, login.text)
+
+        started = self.client.post(
+            "/api/ask-mykai/start",
+            headers=origin,
+            json={"title": "Ask Mykai", "description": "Test room"},
+        )
+        self.assertEqual(started.status_code, 200, started.text)
+        self.assertTrue(started.json()["started"])
 
     def test_registration_survives_email_failure_and_account_can_sign_in(self):
         con = self.server.db()

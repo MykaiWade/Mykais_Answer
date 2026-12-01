@@ -9,6 +9,8 @@ var questionInput = document.getElementById("question");
 var descriptionInput = document.getElementById("description");
 var majorInput = document.getElementById("major");
 var questionSubmitButton = askForm.querySelector("button[type='submit']");
+//  The message shown when the user tries to submit without a badge.
+var missingBadgePrompt = "Please choose at least one badge before asking your question. If none of the badges match your question, choose other or unfinished.";
 
 // Wait for profile lookup so a question cannot be posted before the profile is ready.
 questionSubmitButton.disabled = true;
@@ -75,6 +77,12 @@ function showMatches(matches, questionId) {
 
 askForm.addEventListener("submit", function (event) {
     event.preventDefault();
+
+    if (!majorInput.value) {
+        showMessage(missingBadgePrompt);
+        majorInput.focus();
+        return;
+    }
 
     var profile = window.SiteProfile.current();
     if (!profile) {
