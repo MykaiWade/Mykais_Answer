@@ -665,6 +665,23 @@ def get_public_profile(public_id: str, request: Request):
             else:
                 relationship = "none"
 
+        questions = []
+        if relationship in {"self", "connected"}:
+            question_rows = con.execute(
+                "SELECT question, description, created, tags FROM questions "
+                "WHERE user_id = ? ORDER BY id DESC",
+                (target["user_id"],),
+            ).fetchall()
+            questions = [
+                {
+                    "question": row["question"],
+                    "description": row["description"],
+                    "created": row["created"],
+                    "tags": json.loads(row["tags"] or "[]"),
+                }
+                for row in question_rows
+            ]
+
         return {
             "real_name": target["real_name"],
             "account_number": target["account_number"],
@@ -673,6 +690,7 @@ def get_public_profile(public_id: str, request: Request):
             ),
             "online": profile_is_online(target["last_active"]),
             "relationship": relationship,
+            "questions": questions,
             "can_verify": bool(
                 viewer
                 and viewer["account_number"] == VERIFIER_ACCOUNT_NUMBER

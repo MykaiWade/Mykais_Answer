@@ -213,8 +213,28 @@ class VerificationApiTests(unittest.TestCase):
         self.assertEqual(contact_add.status_code, 200, contact_add.text)
         self.assertTrue(contact_add.json()["connected"])
 
+        with patch("server.QUESTIONS_FILE", self.questions_path):
+            asked = self.other_client.post(
+                "/api/questions",
+                headers=origin,
+                json={
+                    "question": "How do contact profiles show questions?",
+                    "description": "A test question.",
+                    "tags": ["MATH"],
+                },
+            )
+        self.assertEqual(asked.status_code, 200, asked.text)
+
         verifier_view = self.client.get("/api/public-profile/" + public_id)
         self.assertTrue(verifier_view.json()["can_verify"])
+        self.assertEqual(
+            [question["question"] for question in verifier_view.json()["questions"]],
+            ["How do contact profiles show questions?"],
+        )
+        anonymous_view = self.anonymous_client.get(
+            "/api/public-profile/" + public_id
+        )
+        self.assertEqual(anonymous_view.json()["questions"], [])
         rejected_verify = self.other_client.post(
             "/api/verification/approve-profile",
             headers=origin,

@@ -13,6 +13,9 @@
     var publicPanel = document.getElementById("publicProfilePanel");
     var publicName = document.getElementById("publicProfileName");
     var publicStatus = document.getElementById("publicProfileStatus");
+    var publicQuestionsPanel = document.getElementById("publicQuestionsPanel");
+    var publicQuestionsStatus = document.getElementById("publicQuestionsStatus");
+    var publicQuestionsList = document.getElementById("publicQuestionsList");
     var addContactButton = document.getElementById("addContactButton");
     var verificationPrompt = document.getElementById("verificationPrompt");
     var verifyButton = document.getElementById("verifyScannedMemberButton");
@@ -71,6 +74,35 @@
             var item = document.createElement("li");
             item.appendChild(contactLink(member));
             list.appendChild(item);
+        });
+    }
+
+    function renderPublicQuestions(questions) {
+        publicQuestionsList.replaceChildren();
+        if (!questions.length) {
+            publicQuestionsStatus.textContent = "This member has not asked any questions yet.";
+            return;
+        }
+        publicQuestionsStatus.textContent = questions.length + " "
+            + (questions.length === 1 ? "question" : "questions");
+        questions.forEach(function (question) {
+            var card = document.createElement("article");
+            card.className = "card";
+
+            var title = document.createElement("strong");
+            title.textContent = question.question;
+            card.appendChild(title);
+
+            if (question.description) {
+                var description = document.createElement("p");
+                description.textContent = question.description;
+                card.appendChild(description);
+            }
+
+            var tags = document.createElement("span");
+            tags.textContent = "Badges: " + (question.tags.length ? question.tags.join(", ") : "None");
+            card.appendChild(tags);
+            publicQuestionsList.appendChild(card);
         });
     }
 
@@ -192,6 +224,11 @@
             .then(function (member) {
                 targetProfile = member;
                 publicName.textContent = memberLabel(member);
+                publicQuestionsPanel.hidden =
+                    member.relationship !== "self" && member.relationship !== "connected";
+                if (!publicQuestionsPanel.hidden) {
+                    renderPublicQuestions(member.questions || []);
+                }
                 if (member.relationship === "signed_out") {
                     publicStatus.textContent = "Sign in to add this member to your contacts.";
                 } else if (member.relationship === "self") {
